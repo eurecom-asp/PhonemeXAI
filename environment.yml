@@ -1,0 +1,26 @@
+name: phonemexai
+# Package versions follow the environment used by the authors.
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+
+dependencies:
+  - python=3.10
+  - pip
+  - pytorch=2.5.1
+  - pytorch-cuda=12.1
+  - torchaudio=2.5.1
+  - mkl=2024.0.0
+  - intel-openmp=2025.0.0
+  - numpy=2.2.6
+  - scipy=1.15.2
+  - pandas=2.3.3
+  - scikit-learn=1.7.2
+  - matplotlib=3.10.8
+  - seaborn=0.13.2
+  - tqdm
+  - pip:
+      - transformers==5.3.0
+      - openai-whisper==20250625
+      - bournemouth-forced-aligner==1.1.4
