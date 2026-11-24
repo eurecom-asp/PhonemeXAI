@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper below."
+title: "PhonemeXAI"
+repository-code: "https://github.com/eurecom-asp/PhonemeXAI"
+license: MIT
+authors:
+  - family-names: Taylor
+    given-names: Anna
+  - family-names: Panariello
+    given-names: Michele
+  - family-names: Todisco
+    given-names: Massimiliano
+  - family-names: Galdi
+    given-names: Chiara
+  - family-names: Evans
+    given-names: Nicholas
+  - family-names: Matrouf
+    given-names: Driss
+preferred-citation:
+  type: conference-paper
+  title: "Why Do You Say It Like That? A Phoneme-level Framework for Explainable Speech Deepfake Detection"
+  authors:
+    - family-names: Taylor
+      given-names: Anna
+    - family-names: Panariello
+      given-names: Michele
+    - family-names: Todisco
+      given-names: Massimiliano
+    - family-names: Galdi
+      given-names: Chiara
+    - family-names: Evans
+      given-names: Nicholas
+    - family-names: Matrouf
+      given-names: Driss
+  collection-title: "IEEE Spoken Language Technology Workshop (SLT)"
+  year: 2026
+  identifiers:
+    - type: other
+      value: "arXiv:2607.08586"
+  url: "https://arxiv.org/abs/2607.08586"
