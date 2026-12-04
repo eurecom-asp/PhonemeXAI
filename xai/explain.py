@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 
+"""
+Implement the explainability module:
+- Whisper ASR for transcription
+- Bournemouth forced aligner (BFA) for phoneme timestamps
+- Grad-CAM for activation mapping of classifier evidence
+- Mel spectrogram visualization with phoneme overlay
+- Phoneme aggregation for analysis (in /analysis)
+- Saves figures and diagnostics to OUT_ROOT/<audio_basename>/
+"""
+
 import os
 import argparse
 from pathlib import Path
 
-# Optional: point ESPEAK_BUILD at a source build of espeak-ng (needed by the
-# Bournemouth Forced Aligner) if it is not installed system-wide.
+# optional path to a source build of espeak-ng
 ESPEAK_BUILD = os.environ.get("ESPEAK_BUILD", "")
 if ESPEAK_BUILD:
     os.environ['PATH'] = f"{ESPEAK_BUILD}/bin:" + os.environ.get('PATH', '')
@@ -42,23 +51,21 @@ from transformers import AutoModel
 from bournemouth_aligner import PhonemeTimestampAligner
 
 
-# Set ASVSPOOF5_ROOT to the folder containing flac_D/, flac_E/ and ASVspoof5_protocols/
+# folder containing flac_D/, flac_E/ and ASVspoof5_protocols/
 ASVSPOOF5_ROOT = os.environ.get("ASVSPOOF5_ROOT", "./data/ASVspoof5")
 PROTOCOL_DEV = os.path.join(ASVSPOOF5_ROOT, "ASVspoof5_protocols", "ASVspoof5.dev.track_1.tsv")
 PROTOCOL_EVAL = os.path.join(ASVSPOOF5_ROOT, "ASVspoof5_protocols", "ASVspoof5.eval.track_1.tsv")
 
-# default example, only used for single file runs
+# default example for single-file runs
 AUDIO_PATH = os.path.join(ASVSPOOF5_ROOT, "flac_E", "E_0009977947.flac")
 OUT_DIR    = "./outputs/single/E_0009977947"
 
 OUT_ROOT = "./outputs/explain"
 
-# trained detector checkpoint (see checkpoints/README.md)
-CM3_CKPT   = os.environ.get("CM_CKPT", "./checkpoints/scheduler_cap512/CM3_best.pt")
+CM_CKPT   = os.environ.get("CM_CKPT", "./checkpoints/CM_best.pt")
 
-# Bournemouth Forced Aligner (CUPE) checkpoint. None = the aligner's "en-us"
-# preset, which downloads en_libri1000_ua01c_e4_val_GER=0.2186.ckpt from
-# https://huggingface.co/Tabahi/CUPE-2i (the model used in the paper).
+# CUPE checkpoint for the forced aligner; None uses the "en-us" preset
+# (en_libri1000_ua01c_e4_val_GER=0.2186.ckpt from https://huggingface.co/Tabahi/CUPE-2i)
 BFA_CKPT = os.environ.get("BFA_CKPT") or None
 
 WHISPER_CACHE_DIR = os.path.join(CACHE_ROOT, "whisper")
@@ -68,7 +75,7 @@ WHISPER_CACHE_DIR = os.path.join(CACHE_ROOT, "whisper")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 SR = 16000
 
-# HF model id or a local snapshot path (paper: revision 4c66d4806a428f2e922ccfa1a962776e232d487b)
+# HF model id or local snapshot path
 WAVLM_NAME = os.environ.get("WAVLM_NAME", "microsoft/wavlm-base-plus")
 WAVLM_LAYER = -1
 
@@ -117,10 +124,10 @@ class WavLMFrontEnd(nn.Module):
 
 
 # ============================================================
-# CM3 (CNN)
+# CNN back end
 # ============================================================
 
-class CM3(nn.Module):
+class CM(nn.Module):
     """
     2-class logits: [bonafide, spoof]
     """
@@ -198,9 +205,9 @@ def frame_times(num_frames: int, wav_len_samples: int, sr: int) -> np.ndarray:
         return np.array([0.0], dtype=np.float32)
     return np.linspace(0.0, dur, num_frames, dtype=np.float32)
 
-def compute_temporal_gradcam_1d(wavlm, cm3, wav, length, target_class: int):
+def compute_temporal_gradcam_1d(wavlm, cm, wav, length, target_class: int):
     """
-    Hook-based Grad-CAM on cm3.conv.
+    Hook-based Grad-CAM on cm.conv.
     Returns cam_t (T,) in [0,1] and tsec (T,)
     """
     device = wav.device
@@ -210,7 +217,7 @@ def compute_temporal_gradcam_1d(wavlm, cm3, wav, length, target_class: int):
     with torch.no_grad():
         h, pad_mask = wavlm(wavs, lengths)  # (1,T,D), (1,T)
 
-    cm3.eval()
+    cm.eval()
 
     activations = {}
     gradients = {}
@@ -221,13 +228,13 @@ def compute_temporal_gradcam_1d(wavlm, cm3, wav, length, target_class: int):
     def bwd_hook(module, grad_in, grad_out):
         gradients["dA"] = grad_out[0]  # (1,C,T)
 
-    h1 = cm3.conv.register_forward_hook(fwd_hook)
-    h2 = cm3.conv.register_full_backward_hook(bwd_hook)
+    h1 = cm.conv.register_forward_hook(fwd_hook)
+    h2 = cm.conv.register_full_backward_hook(bwd_hook)
 
-    logits = cm3(h, pad_mask)          # (1,2)
+    logits = cm(h, pad_mask)          # (1,2)
     score = logits[0, target_class]    # scalar
 
-    cm3.zero_grad(set_to_none=True)
+    cm.zero_grad(set_to_none=True)
     score.backward()
 
     h1.remove()
@@ -670,11 +677,7 @@ def score_segments(cam_t, t_sec, segments):
     return scores
 
 def aggregate_cam_to_phonemes(cam_t, t_sec, segments):
-    """Frequency-normalized phoneme scores for one utterance.
-
-    Segment scores are averaged over the occurrences of each phoneme, so a
-    phoneme does not score higher because it is longer or occurs more often.
-    """
+    """Phoneme scores for one utterance: segment scores averaged over the occurrences of each phoneme."""
     per_phoneme = {}
     for seg, score in zip(segments, score_segments(cam_t, t_sec, segments)):
         if score is not None:
@@ -731,7 +734,7 @@ def save_phoneme_rankings(out_dir, bf_top, sp_top, diff_pos_top, diff_neg_top):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Run CM3xAI explanations for one file or full ASVspoof5 dev/eval sets."
+        description="Run PhonemeXAI explanations for one file or full ASVspoof5 dev/eval sets."
     )
     parser.add_argument(
         "--run-set",
@@ -909,14 +912,14 @@ def load_models(device: torch.device):
         )
         d_model = h0.size(-1)
 
-    cm3 = CM3(d_model).to(device).eval()
-    ckpt = torch.load(CM3_CKPT, map_location=device)
-    cm3.load_state_dict(ckpt.get("cm_state", ckpt), strict=True)
+    cm = CM(d_model).to(device).eval()
+    ckpt = torch.load(CM_CKPT, map_location=device)
+    cm.load_state_dict(ckpt.get("cm_state", ckpt), strict=True)
 
     whisper_model = whisper.load_model("turbo", download_root=WHISPER_CACHE_DIR)  
     bfa_extractor = PhonemeTimestampAligner(cupe_ckpt_path=BFA_CKPT)
 
-    return wavlm, cm3, whisper_model, bfa_extractor
+    return wavlm, cm, whisper_model, bfa_extractor
 
 
 def process_one_audio(
@@ -924,7 +927,7 @@ def process_one_audio(
     out_dir: Path,
     device: torch.device,
     wavlm,
-    cm3,
+    cm,
     whisper_model,
     bfa_extractor,
     speaker_id: str = "unknown",
@@ -971,11 +974,11 @@ def process_one_audio(
     segments = phoneme_ts_to_segments(phoneme_ts, use_ipa=True)
 
     # ---- CAMs on WavLM time
-    cam_bf, tsec, h_plot, pad_mask, cam_bf_stats, cam_bf_raw = compute_temporal_gradcam_1d(wavlm, cm3, wav, length, target_class=0)
-    cam_sp, _,    _,      _, cam_sp_stats, cam_sp_raw        = compute_temporal_gradcam_1d(wavlm, cm3, wav, length, target_class=1)
+    cam_bf, tsec, h_plot, pad_mask, cam_bf_stats, cam_bf_raw = compute_temporal_gradcam_1d(wavlm, cm, wav, length, target_class=0)
+    cam_sp, _,    _,      _, cam_sp_stats, cam_sp_raw        = compute_temporal_gradcam_1d(wavlm, cm, wav, length, target_class=1)
 
     with torch.no_grad():
-        logits = cm3(h_plot, pad_mask)[0]
+        logits = cm(h_plot, pad_mask)[0]
         probs = torch.softmax(logits, dim=0)
 
     prob_bf = float(probs[0].item())
@@ -1169,7 +1172,7 @@ def main():
     shard_info = f" (shard {args.shard_index}/{args.num_shards})" if args.num_shards > 1 else ""
     print(f"Processing {len(audio_files)} files{shard_info}...")
 
-    wavlm, cm3, whisper_model, bfa_extractor = load_models(device)
+    wavlm, cm, whisper_model, bfa_extractor = load_models(device)
 
     processed = 0
     skipped = 0
@@ -1195,7 +1198,7 @@ def main():
                 out_dir,
                 device,
                 wavlm,
-                cm3,
+                cm,
                 whisper_model,
                 bfa_extractor,
                 speaker_id=speaker_id,

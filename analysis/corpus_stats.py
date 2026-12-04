@@ -10,7 +10,7 @@ Analyses performed
    - Post-hoc pairwise Mann-Whitney with Benjamini-Hochberg FDR
    - Heatmap: median spoof-cam score per phoneme × attack
 2. Temporal position of peak CAM by attack
-   - Normalised position of max spoof-cam frame (0 = start, 1 = end)
+   - Normalized position of max spoof-cam frame (0 = start, 1 = end)
    - Test whether position distribution differs by attack (KW)
    - Violin / boxplot per attack
 3. Silence / pause analysis
@@ -52,9 +52,6 @@ except Exception:
 
 from scipy.stats import chi2_contingency, fisher_exact, kruskal, mannwhitneyu, spearmanr
 
-# ── Centralised chart style ──────────────────────────────────────────────────
-# Edit ONLY this dict to change any visual property; the rest of the script
-# reads from it.  Re-run after editing.
 
 CHART_STYLE: dict[str, Any] = {
     # Resolution
@@ -65,12 +62,12 @@ CHART_STYLE: dict[str, Any] = {
     "tick_fontsize":    12,
     "legend_fontsize":  12,
     "annotation_fontsize": 15,
-    # Colours
+    # Colors
     "cmap_spoof":       "YlOrRd",       # heatmaps for spoof CAM
     "cmap_bonafide":    "YlGnBu",       # heatmaps for bonafide CAM
     "cmap_diverge":     "coolwarm",     # diverging (delta / lift)
     "cmap_rg_diverge":  "RdYlGn_r",    # red=bad green=good (rankings)
-    "cmap_categorical": "tab20",        # categorical colour cycles
+    "cmap_categorical": "tab20",        # categorical color cycles
     "color_spoof":      "#E74C3C",
     "color_bonafide":   "#3498DB",
     "color_boundary":   "#E74C3C",
@@ -183,7 +180,7 @@ def _phoneme_at_time(sec: float, phoneme_ts: list[dict]) -> str | None:
     return None
 
 
-def _neighbour_phonemes(
+def _neighbor_phonemes(
     peak_sec: float, phoneme_ts: list[dict]
 ) -> tuple[str | None, str | None, str | None]:
     """Return (prev_phoneme, peak_phoneme, next_phoneme) at `peak_sec`."""
@@ -218,12 +215,10 @@ def _load_phoneme_ts(phonemes_path: Path) -> list[dict]:
 def _phoneme_scores(
     cam: np.ndarray, tsec: np.ndarray, phoneme_ts: list[dict],
 ) -> dict[str, float]:
-    """Frequency-normalized phoneme scores of one utterance.
+    """Phoneme scores of one utterance.
 
-    Each aligned segment scores the mean CAM over its frames. Segment scores
-    are then averaged over the occurrences of each phoneme, which removes the
-    effect of how often a phoneme occurs in the utterance. Segments that
-    contain no CAM frame are skipped.
+    Each aligned segment scores the mean CAM over its frames; segment scores are
+    averaged over the occurrences of each phoneme. Segments with no CAM frame are skipped.
     """
     per_phoneme: dict[str, list[float]] = defaultdict(list)
     for ph in phoneme_ts:
@@ -482,9 +477,7 @@ def _load_one_utterance(
         except Exception:
             pass
 
-    # Phoneme scores: mean CAM per aligned segment, then averaged over the
-    # occurrences of each phoneme (frequency normalization). Computed from the
-    # saved CAMs and alignments, over the whole utterance and all phonemes.
+    # Phoneme scores: mean CAM per segment, averaged over occurrences
     phoneme_scores_sp = _phoneme_scores(cam_sp, tsec, phoneme_ts)
     phoneme_scores_bf = _phoneme_scores(cam_bf, tsec, phoneme_ts)
 
@@ -536,8 +529,8 @@ def _load_one_utterance(
     unvoiced_frac_bf = unvoiced_cam_bf / total_vu_bf if total_vu_bf > 0 else 0.0
 
     # ── Context at peak ──
-    prev_ph, peak_ph, next_ph         = _neighbour_phonemes(peak_sp_t, phoneme_ts)
-    prev_ph_bf, peak_ph_bf, next_ph_bf = _neighbour_phonemes(peak_bf_t, phoneme_ts)
+    prev_ph, peak_ph, next_ph         = _neighbor_phonemes(peak_sp_t, phoneme_ts)
+    prev_ph_bf, peak_ph_bf, next_ph_bf = _neighbor_phonemes(peak_bf_t, phoneme_ts)
 
     # ── Boundary proximity for the peak phoneme ──
     boundary_data: dict | None = None
@@ -734,8 +727,7 @@ def analyze_phoneme_importance(
         print("  [phoneme importance] No phoneme scores found — skipping.")
         return
 
-    # Top-N phonemes with the highest frequency-normalized spoof-CAM score.
-    # Phonemes seen in fewer than `min_utts` utterances are left out.
+    # Top-N phonemes by mean spoof-CAM score, among phonemes in >= min_utts utterances
     ph_stats = long.groupby("phoneme")["score_sp"].agg(["mean", "count"])
     top_phonemes = (
         ph_stats[ph_stats["count"] >= min_utts]["mean"]
@@ -891,7 +883,7 @@ def analyze_phoneme_importance(
         fig.savefig(out_dir / fname, dpi=160)
         plt.close(fig)
 
-    # ── Frequency-normalised lift ──
+    # ── Frequency-normalized lift ──
     freq = long.groupby(["attack", "phoneme"]).size().reset_index(name="count_attack")
     total_attack = freq.groupby("attack")["count_attack"].sum().rename("attack_total")
     total_ph     = freq.groupby("phoneme")["count_attack"].sum().rename("count_global")
@@ -919,7 +911,7 @@ def analyze_phoneme_importance(
         )
         fig, ax = plt.subplots(figsize=(max(8, len(attacks) * 0.6), max(6, len(top_lift_ph) * 0.35)))
         _plot_heatmap(ax, heat_lift, cmap="coolwarm", cbar_label="log2 lift vs global frequency")
-        ax.set_title("Phoneme frequency-normalised enrichment by attack")
+        ax.set_title("Phoneme frequency-normalized enrichment by attack")
         ax.set_xlabel("Attack")
         ax.set_ylabel("Phoneme")
         fig.tight_layout()
@@ -1004,7 +996,7 @@ def analyze_boundary_effects(df: pd.DataFrame, out_dir: Path) -> None:
     fig.savefig(out_dir / "boundary_distance_hist.png", dpi=cs["dpi"], bbox_inches="tight")
     plt.close(fig)
 
-    # Panel B: relative position within phoneme — trimmed, no wasted margin
+    # Panel B: relative position within phoneme
     fig, ax2 = plt.subplots(figsize=(9, 6))
     rel_pos = sub["relative_peak_pos"].dropna().values
     rel_pos = rel_pos[(rel_pos >= 0) & (rel_pos <= 1)]
@@ -1012,7 +1004,7 @@ def analyze_boundary_effects(df: pd.DataFrame, out_dir: Path) -> None:
     n_bins = 40
     bin_edges = np.linspace(0, 1, n_bins + 1)
 
-    # Convert to % of peaks per bin instead of density — far more intuitive
+    # Convert to % of peaks per bin instead of density
     counts_sp, _ = np.histogram(rel_pos, bins=bin_edges)
     pct_sp = counts_sp / counts_sp.sum() * 100
 
@@ -1094,8 +1086,7 @@ def analyze_boundary_effects(df: pd.DataFrame, out_dir: Path) -> None:
     fig.savefig(out_dir / "boundary_peak_frequency_by_attack.png", dpi=cs["dpi"], bbox_inches="tight")
     plt.close(fig)
 
-    # Spoof-CAM vs bona fide-CAM peaks: boundary share and distance (non-circular:
-    # groups are defined by CAM type, not by the distance itself)
+    # Spoof-CAM vs bona fide-CAM peaks: boundary share and distance
     if has_bf_boundary and "is_phoneme_boundary_bf" in sub.columns:
         cmp = sub[sub["is_phoneme_boundary_bf"].notna()]
         rows = []
@@ -1158,7 +1149,7 @@ def analyze_voicing_effects(df: pd.DataFrame, out_dir: Path) -> None:
 
     attacks = sorted(set(vdf_sp["attack"].unique()) | set(vdf_bf["attack"].unique()))
 
-    # ── 2×2 figure: row 0 = spoof, row 1 = bonafide ──
+    # 2×2 figure: row 0 = spoof, row 1 = bonafide
     fig, axes = plt.subplots(2, 2, figsize=(16, 11))
     fig.suptitle("Voicing Analysis: Spoof (top) vs Bonafide (bottom) CAM Peaks", fontsize=13)
 
@@ -1567,11 +1558,11 @@ def _temporal_analysis_one(
     else:
         ax.boxplot([sub.loc[sub["attack"] == a, col_norm].values for a in attacks],
                    tick_labels=attacks, showfliers=False)
-    ax.axhline(0.2, color="grey", lw=0.8, ls="--", label="early/mid")
-    ax.axhline(0.8, color="grey", lw=0.8, ls=":",  label="mid/late")
+    ax.axhline(0.2, color="gray", lw=0.8, ls="--", label="early/mid")
+    ax.axhline(0.8, color="gray", lw=0.8, ls=":",  label="mid/late")
     ax.set_ylim(0, 1)
     ax.set_xlabel("Attack")
-    ax.set_ylabel(f"Normalised peak {cam_label}-CAM position")
+    ax.set_ylabel(f"Normalized peak {cam_label}-CAM position")
     ax.set_title(f"Temporal position of peak {cam_label}-CAM  (KW p={p:.3g})")
     plt.xticks(rotation=45, ha="right")
     ax.legend(fontsize=8)
@@ -1731,7 +1722,7 @@ def analyze_phoneme_context(
         fig.savefig(out_dir / f"context_{suffix}_bigrams_bar.png", dpi=160)
         plt.close(fig)
 
-        # Frequency-normalised enrichment (Fisher's exact, BH-corrected)
+        # Frequency-normalized enrichment (Fisher's exact, BH-corrected)
         enr_rows: list[dict] = []
         for direction, table in [("prev_to_peak", prev_bg), ("peak_to_next", next_bg)]:
             if table.empty:
@@ -1789,7 +1780,7 @@ def analyze_phoneme_context(
                 fig, ax = plt.subplots(figsize=(max(8, len(attacks) * 0.6),
                                                 max(5, len(keep_bgs) * 0.35)))
                 _plot_heatmap(ax, heat, cmap="coolwarm", cbar_label="log2 lift")
-                ax.set_title(f"Frequency-normalised bigram enrichment at peak {suffix}-CAM")
+                ax.set_title(f"Frequency-normalized bigram enrichment at peak {suffix}-CAM")
                 fig.tight_layout()
                 fig.savefig(out_dir / f"context_{suffix}_bigram_enrichment_heatmap.png", dpi=160)
                 plt.close(fig)
@@ -1922,7 +1913,7 @@ def analyze_phonetic_categories(df: pd.DataFrame, out_dir: Path) -> None:
         if not heat.empty:
             fig, ax = plt.subplots(figsize=(max(8, len(attacks) * 0.6), max(4, len(heat) * 0.45)))
             _plot_heatmap(ax, heat, cmap="YlGnBu" if cam_type == "bonafide" else "YlOrRd",
-                          cbar_label=f"Median normalised {cam_type} category CAM")
+                          cbar_label=f"Median normalized {cam_type} category CAM")
             ax.set_title(f"Phonetic category {cam_type}-CAM importance by attack")
             ax.set_xlabel("Attack")
             ax.set_ylabel("Category")
@@ -2140,8 +2131,8 @@ def save_summary_stats(df: pd.DataFrame, out_dir: Path, dataset_label: str = "da
         ax.axhline(0.5, color="red", lw=0.8, ls="--", label="chance")
         ax.set_ylim(0, 1)
         ax.set_xlabel("Attack")
-        ax.set_ylabel("CM3 accuracy")
-        ax.set_title(f"Per-attack CM3 prediction accuracy ({dataset_label})")
+        ax.set_ylabel("CM accuracy")
+        ax.set_title(f"Per-attack CM prediction accuracy ({dataset_label})")
         plt.xticks(rotation=45, ha="right")
         ax.legend()
         fig.tight_layout()
