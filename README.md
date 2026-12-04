@@ -2,7 +2,7 @@
 
 Code for **"Why Do You Say It Like That? A Phoneme-level Framework for Explainable Speech Deepfake Detection"**, accepted at IEEE SLT 2026. [arXiv:2607.08586](https://arxiv.org/abs/2607.08586)
 
-PhonemeXAI is a post-hoc framework that explains *why* a speech deepfake detector labels an utterance bona fide or spoof. It computes Grad-CAM maps for both classes of a WavLM-based detector, aligns them to phones and pauses using Whisper and the Bournemouth Forced Aligner, and tests across attacks and speakers on ASVspoof 5 which phonetic cues carry the evidence.
+PhonemeXAI is a post-hoc framework that explains *why* a speech deepfake detector labels an utterance bona fide or spoof. It computes Grad-CAM maps for both classes of a WavLM-based detector, aligns them to phones and pauses using Whisper and the Bournemouth Forced Aligner, and tests which phonetic cues carry the evidence across attacks and speakers on ASVspoof 5.
 
 ## Pipeline
 
@@ -21,8 +21,6 @@ audio ──► Whisper Turbo ──► transcript ──► BFA / CUPE-2i ─�
 | 2. Evaluate detector (pooled + per-attack EER) | `detector/evaluate.py` | V-A |
 | 3. Grad-CAM → phoneme attribution, per utterance | `xai/explain.py` | III-B, III-C |
 | 4. Corpus statistics | `analysis/corpus_stats.py` | III-D, V-B to V-E, Table I, Figs. 2–3 |
-
-In the code, the detector is called **CM3**, so the checkpoints are named `CM3_*.pt`.
 
 ## Setup
 
@@ -53,7 +51,7 @@ $ASVSPOOF5_ROOT/
 |---|---|---|
 | `ASVSPOOF5_ROOT` | `./data/ASVspoof5` | all |
 | `CKPT_DIR` | `./checkpoints` | train, evaluate |
-| `CM_CKPT` | `./checkpoints/scheduler_cap512/CM3_best.pt` | evaluate, explain |
+| `CM_CKPT` | `./checkpoints/CM_best.pt` | evaluate, explain |
 | `WAVLM_NAME` | `microsoft/wavlm-base-plus` | train, evaluate, explain |
 | `BFA_CKPT` | unset (aligner downloads `en_libri1000_ua01c_e4_val_GER=0.2186.ckpt`) | explain |
 | `PHONEMEXAI_CACHE` | `~/.cache` | explain (HF / Whisper / torch caches) |
@@ -63,7 +61,7 @@ $ASVSPOOF5_ROOT/
 
 **Checkpoints.** See [`checkpoints/README.md`](checkpoints/README.md) for the expected layout.
 
-**1. Train.** Hyper-parameters are module-level constants at the top of `detector/train.py`. The paper config is the default: 512 channels, kernel 5, cosine LR with warmup, 200 epochs, seed 1234. Checkpoints are written to `checkpoints/scheduler_cap512/`.
+**1. Train.** Hyper-parameters are module-level constants at the top of `detector/train.py`. The paper config is the default: 512 channels, kernel 5, cosine LR with warmup, 200 epochs, seed 1234. Checkpoints are written to `checkpoints/`.
 
 ```bash
 python detector/train.py                              # one GPU
@@ -103,7 +101,7 @@ Each utterance gets a folder under `outputs/explain/` containing:
 python analysis/corpus_stats.py --explain-root outputs/explain --sets E --out-dir outputs/stats --n-workers 8
 ```
 
-The scores are computed from the saved CAMs and alignments: the mean CAM of each segment, averaged over the occurrences of each phoneme so that frequent phonemes are not favored. Pass `--resume-from outputs/stats/utterance_data_full.pkl` to re-run the tests without re-reading every utterance.
+The scores are computed from the saved CAMs and alignments: the mean CAM of each segment, averaged over the occurrences of each phoneme. Pass `--resume-from outputs/stats/utterance_data_full.pkl` to re-run the tests without re-reading every utterance.
 
 ### Outputs by paper section
 
@@ -128,7 +126,7 @@ The scores are computed from the saved CAMs and alignments: the mean CAM of each
 }
 ```
 
-## Acknowledgements
+## Acknowledgments
 
 This work was supported by the COMPROMIS project (ANR-22-PECY-0011) under France 2030.
 

@@ -2,10 +2,10 @@
 # -*- coding: utf-8 -*-
 
 """
-Evaluate ONLY CM3 (WavLM -> temporal CNN -> pooling -> classifier) for ASVspoof5.
+Evaluate Countermeasure (CM) (WavLM -> temporal CNN -> pooling -> classifier) for ASVspoof5.
 
 - WavLM is frozen and used as frame-level feature extractor.
-- CM3 is loaded from the best checkpoint by default.
+- CM is loaded from the best checkpoint by default.
 - Final evaluation reports pooled + per-attack EER on the full eval set.
 
 Requirements:
@@ -32,7 +32,7 @@ from tqdm import tqdm
 # CONFIG
 # =========================
 
-# Set ASVSPOOF5_ROOT to the folder containing flac_T/, flac_D/, flac_E/ and ASVspoof5_protocols/
+# folder containing flac_T/, flac_D/, flac_E/ and ASVspoof5_protocols/
 ASVSPOOF5_ROOT     = os.environ.get("ASVSPOOF5_ROOT", "./data/ASVspoof5")
 PROTOCOL_DIR       = os.path.join(ASVSPOOF5_ROOT, "ASVspoof5_protocols")
 
@@ -54,14 +54,14 @@ EVAL_RANDOM_CROP  = False
 
 EVAL_FRACTION = 0.10
 
-# HF model id or a local snapshot path (paper: revision 4c66d4806a428f2e922ccfa1a962776e232d487b)
+# HF model id or local snapshot path
 WAVLM_NAME = os.environ.get("WAVLM_NAME", "microsoft/wavlm-base-plus")
 
 WAVLM_LAYER = -1
 FREEZE_WAVLM = True
 
-# CM3
-CM_CHANNELS = 512       # originally 256 now 512
+# CM
+CM_CHANNELS = 512
 CM_KERNEL   = 5
 DROPOUT     = 0.2
 NUM_CLASSES = 2  # 2-class logits: [bonafide, spoof]
@@ -69,20 +69,11 @@ NUM_CLASSES = 2  # 2-class logits: [bonafide, spoof]
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BATCH_SIZE = 48
 NUM_WORKERS = 4
-SAVE_DIR = os.path.join(os.environ.get("CKPT_DIR", "./checkpoints"), "scheduler_cap512")
+SAVE_DIR = os.environ.get("CKPT_DIR", "./checkpoints")
 SEED = 1234
 
 # evaluate this checkpoint if set; otherwise use best then last in SAVE_DIR
-FINAL_EVAL_CKPT = os.environ.get("CM_CKPT", os.path.join(SAVE_DIR, "CM3_best.pt"))
-
-
-# =========================
-# Config Summary
-# =========================
-
-def get_config_name() -> str:
-    """Build experiment name from active flags."""
-    return "baseline"
+FINAL_EVAL_CKPT = os.environ.get("CM_CKPT", os.path.join(SAVE_DIR, "CM_best.pt"))
 
 
 # =========================
@@ -292,10 +283,10 @@ class WavLMFrontEnd(nn.Module):
 
 
 # =========================
-# CM3
+# CM
 # =========================
 
-class CM3(nn.Module):
+class CM(nn.Module):
     """
     Temporal CNN over WavLM frames, 2-class logits [bonafide, spoof].
     Target Grad-CAM layer: self.conv
@@ -370,7 +361,7 @@ def pooled_and_per_attack_eer(labels: List[int], scores: List[float], attacks: L
 
 
 @torch.no_grad()
-def evaluate(loader: DataLoader, wavlm: WavLMFrontEnd, model: CM3, device: torch.device, desc: str):
+def evaluate(loader: DataLoader, wavlm: WavLMFrontEnd, model: CM, device: torch.device, desc: str):
     model.eval()
     all_scores = []
     all_labels = []
@@ -396,8 +387,8 @@ def evaluate(loader: DataLoader, wavlm: WavLMFrontEnd, model: CM3, device: torch
 
 
 def resolve_checkpoint() -> str:
-    best_path = os.path.join(SAVE_DIR, "CM3_best.pt")
-    last_path = os.path.join(SAVE_DIR, "CM3_last.pt")
+    best_path = os.path.join(SAVE_DIR, "CM_best.pt")
+    last_path = os.path.join(SAVE_DIR, "CM_last.pt")
     if FINAL_EVAL_CKPT:
         return FINAL_EVAL_CKPT
     if os.path.exists(best_path):
@@ -416,10 +407,7 @@ def main():
     device = torch.device(DEVICE)
     print(f"[Device] {device}")
 
-    # Create experiment-specific save dir
-    config_name = get_config_name()
-    exp_save_dir = os.path.join(SAVE_DIR, config_name) if config_name != "baseline" else SAVE_DIR
-    os.makedirs(exp_save_dir, exist_ok=True)
+    os.makedirs(SAVE_DIR, exist_ok=True)
 
     ckpt_path = resolve_checkpoint()
     print(f"[Checkpoint] {ckpt_path}")
@@ -443,7 +431,7 @@ def main():
         D = h.size(-1)
     print(f"[WavLM] {WAVLM_NAME} layer={WAVLM_LAYER} -> D={D}")
 
-    model = CM3(D, CM_CHANNELS, CM_KERNEL, DROPOUT, NUM_CLASSES).to(device)
+    model = CM(D, CM_CHANNELS, CM_KERNEL, DROPOUT, NUM_CLASSES).to(device)
 
     ckpt = torch.load(ckpt_path, map_location=device)
     model.load_state_dict(ckpt["cm_state"], strict=True)
@@ -455,7 +443,7 @@ def main():
         f"\n[Final full-set EER] Eval pooled: {full_ev_pooled*100:.2f}% | ckpt={ckpt_path}"
     )
 
-    final_report = os.path.join(exp_save_dir, "full_eval_metrics.txt")
+    final_report = os.path.join(SAVE_DIR, "full_eval_metrics.txt")
     with open(final_report, "w", encoding="utf-8") as f:
         f.write(f"checkpoint\t{ckpt_path}\n")
         f.write(f"eval_pooled_eer\t{full_ev_pooled:.8f}\n")
